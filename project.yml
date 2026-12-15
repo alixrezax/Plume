@@ -1,0 +1,46 @@
+name: Plume
+options:
+  deploymentTarget:
+    macOS: "15.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.3.0"
+    CURRENT_PROJECT_VERSION: 30
+    GENERATE_INFOPLIST_FILE: YES
+    ENABLE_HARDENED_RUNTIME: YES
+    ENABLE_APP_SANDBOX: YES
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: Apple Development
+    CODE_SIGN_ENTITLEMENTS: Sandbox.entitlements
+targets:
+  Plume:
+    type: application
+    platform: macOS
+    sources: [Host]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: local.plume.mac
+        SWIFT_VERSION: "6.0"
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.utilities
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    dependencies:
+      - target: Plume for X
+        embed: true
+  Plume for X:
+    type: app-extension
+    platform: macOS
+    sources:
+      - Handler.swift
+      - path: Extension
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: local.plume.mac.Extension
+        INFOPLIST_FILE: ExtensionInfo.plist
+        SKIP_INSTALL: YES
+schemes:
+  Plume:
+    build:
+      targets:
+        Plume: all
