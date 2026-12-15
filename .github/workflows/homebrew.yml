@@ -1,0 +1,102 @@
+name: Update Homebrew
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+  # Catch late uploads and releases created by another workflow's GITHUB_TOKEN.
+  schedule:
+    - cron: '23 7 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: plume-homebrew
+  cancel-in-progress: false
+
+jobs:
+  update:
+    if: github.repository == 'alixrezax/Plume' && (github.event_name != 'release' || !github.event.release.prerelease)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check the latest stable release against the tap
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git clone --quiet --depth 1 --branch main https://github.com/alixrezax/homebrew-tap.git tap
+          gh api repos/alixrezax/Plume/releases/latest > release.json
+          tag=$(jq -er 'select(.draft == false and .prerelease == false) | .tag_name' release.json)
+          current=$(sed -n 's/^  version "\(.*\)"$/\1/p' tap/Casks/plume.rb)
+          semver='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          if [[ $tag != v* || ! ${tag#v} =~ $semver || ! $current =~ $semver ]]; then
+            echo "::error::Expected a vMAJOR.MINOR.PATCH release and an existing numeric cask version."
+            exit 1
+          fi
+          version=${tag#v}
+          if [[ $(printf '%s\n' "$current" "$version" | sort -V | tail -1) != "$version" ]]; then
+            echo "Skipping a downgrade from $current to $version." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          asset="Plume-$version.dmg"
+          digest=$(jq -r --arg name "$asset" '.assets[] | select(.name == $name and .state == "uploaded") | .digest' release.json)
+          if [[ ! $digest =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            echo "::error::Missing $asset or its SHA-256 digest. Finish uploading it and rerun this workflow."
+            exit 1
+          fi
+          if [[ $version == "$current" ]]; then
+            if ! grep -Fxq "  sha256 \"${digest#sha256:}\"" tap/Casks/plume.rb; then
+              echo "::error::The checksum changed for $version. Publish a new version instead of replacing a DMG."
+              exit 1
+            fi
+            echo "Plume $version is already up to date." >> "$GITHUB_STEP_SUMMARY"
+            if [[ $GITHUB_EVENT_NAME != workflow_dispatch ]]; then exit 0; fi
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "sha256=${digest#sha256:}" >> "$GITHUB_OUTPUT"
+
+      - name: Download and verify the published DMG
+        if: steps.release.outputs.version != ''
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+          SHA256: ${{ steps.release.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --proto '=https' --retry 3 \
+            "https://github.com/alixrezax/Plume/releases/download/v$VERSION/Plume-$VERSION.dmg" -o Plume.dmg
+          echo "$SHA256  Plume.dmg" | shasum -a 256 -c -
+          cd tap
+          sed -E -e "s/^  version \"[0-9.]+\"$/  version \"$VERSION\"/" \
+                    -e "s/^  sha256 \"[a-f0-9]{64}\"$/  sha256 \"$SHA256\"/" Casks/plume.rb > updated.rb
+          mv updated.rb Casks/plume.rb
+          grep -Fxq "  version \"$VERSION\"" Casks/plume.rb
+          grep -Fxq "  sha256 \"$SHA256\"" Casks/plume.rb
+          git diff --check
+          if ! git diff --quiet -- Casks/plume.rb; then
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m "Update Plume to $VERSION" -- Casks/plume.rb
+          fi
+
+      - name: Push only to the Homebrew tap
+        if: steps.release.outputs.version != ''
+        env:
+          TAP_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          cd tap
+          umask 077
+          key=$(mktemp)
+          trap 'rm -f "$key" "$key.hosts"' EXIT
+          printf '%s\n' "$TAP_KEY" > "$key"
+          unset TAP_KEY
+          # Pin GitHub’s published SSH host key instead of trusting a network scan.
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$key.hosts"
+          export GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$key.hosts"
+          git push git@github.com:alixrezax/homebrew-tap.git HEAD:refs/heads/main
+          echo "Verified the DMG and synced [the cask](https://github.com/alixrezax/homebrew-tap/blob/main/Casks/plume.rb)." >> "$GITHUB_STEP_SUMMARY"
