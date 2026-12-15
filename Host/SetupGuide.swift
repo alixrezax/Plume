@@ -18,7 +18,7 @@ struct SetupGuide: View {
             Divider()
 
             HStack(spacing: 16) {
-                Text("Keep Plume in Applications. It can stay closed.")
+                Text("Close Settings and press **⌘R** in X to reload.\nKeep Plume in Applications. It can stay closed.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -38,7 +38,7 @@ struct SetupGuide: View {
             .ignoresSafeArea()
         }
         .frame(minWidth: 392, idealWidth: 540, maxWidth: 660,
-               minHeight: 450, idealHeight: 650, maxHeight: 760)
+               minHeight: 450, idealHeight: 720, maxHeight: 760)
     }
 
     private func finish() {

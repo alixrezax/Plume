@@ -18,7 +18,12 @@ struct SetupSteps: View {
             }
             Divider()
             SetupStep(number: 4, title: "Turn on Plume") {
-                Text("In **Extensions**, check the box next to **Plume for X**. Allow access to **x.com** if asked. Close Settings and press **⌘R** in X to reload.")
+                Text("In **Extensions**, check the box next to **Plume for X**. Allow access to **x.com** if asked.")
+                    .foregroundStyle(.secondary)
+            }
+            Divider()
+            SetupStep(number: 5, title: "Hide the toolbar (optional)") {
+                Text("In **General**, uncheck **Show navigation controls** to hide the navigation buttons and extension icons.")
                     .foregroundStyle(.secondary)
             }
         }

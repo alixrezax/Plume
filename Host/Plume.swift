@@ -7,7 +7,7 @@ struct PlumeApp: App {
             SetupGuide()
         }
         .windowStyle(.hiddenTitleBar)
-        .defaultSize(width: 540, height: 650)
+        .defaultSize(width: 540, height: 720)
         .windowResizability(.contentSize)
         .commands { CommandGroup(replacing: .newItem) {} }
     }

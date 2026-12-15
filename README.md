@@ -24,14 +24,33 @@ Plume is a Safari Web Extension that gives [x.com](https://x.com) a Mac-style si
 
 ## Installation
 
-Requires **macOS 15 or later** on Apple silicon or Intel. The release includes a signed, Apple-notarized app and disk image.
+Requires **macOS 15 or later** on Apple silicon or Intel. Both methods install the same signed, Apple-notarized app.
 
-1. Download the **.dmg** from the [latest release](https://github.com/alixrezax/Plume/releases/latest). Open it, drag **Plume** into **Applications**, then open Plume.
-2. In Safari, open [x.com](https://x.com) and choose **File → Add to Dock**. Name it **X** and click **Add**. Skip this step if X is already in your Dock.
-3. Open **X** from your Dock. In the menu bar, choose **X → Settings → Extensions**.
-4. Enable **Plume for X**, allow access to **x.com** if prompted, then press **⌘R** to reload X.
+### Homebrew
 
-Keep Plume in Applications. You can close the setup window once the extension is enabled.
+Install from the [Plume Homebrew tap](https://github.com/alixrezax/homebrew-tap).
+
+```sh
+brew install --cask alixrezax/tap/plume
+```
+
+To update later, run `brew upgrade --cask alixrezax/tap/plume`.
+
+### Download the DMG
+
+Download the **.dmg** from the [latest release](https://github.com/alixrezax/Plume/releases/latest). Open it and drag **Plume** into **Applications**.
+
+## Set up Plume
+
+Open **Plume** from Applications for the setup guide. If X is already in your Dock, skip to step 3.
+
+1. Open [x.com](https://x.com) in Safari.
+2. Choose **File → Add to Dock**. Name the app **X** and click **Add**.
+3. Open **X** from the Dock and choose **X → Settings** in the menu bar.
+4. In **Extensions**, enable **Plume for X** and allow access to **x.com** if prompted.
+5. **Hide the toolbar (optional).** In **General**, uncheck **Show navigation controls**. This hides the navigation buttons and extension icons above the timeline. Plume stays enabled.
+
+Close Settings and press **⌘R** in X to reload. Keep Plume in Applications. You can close the setup window once the extension is enabled.
 
 > **Using a Safari tab?** Enable **Plume for X** in **Safari → Settings → Extensions** instead. Safari and the Dock app have separate extension settings.
 
