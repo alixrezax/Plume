@@ -2,7 +2,7 @@
   "name": "plume-webkit-tests",
   "private": true,
   "scripts": {
-    "test": "node Tests/webkit.cjs && node Tests/sections.cjs && node Tests/thread.cjs && node Tests/suggestions.cjs && node Tests/floating.cjs && node Tests/accounts.cjs && node Tests/lists.cjs"
+    "test": "node Tests/webkit.cjs && node Tests/sections.cjs && node Tests/thread.cjs && node Tests/suggestions.cjs && node Tests/floating.cjs && node Tests/accounts.cjs && node Tests/grid.cjs && node Tests/reading.cjs && node Tests/lists.cjs"
   },
   "devDependencies": {
     "playwright": "1.66.0"

@@ -60,6 +60,7 @@ Close Settings and press **⌘R** in X to reload. Keep Plume in Applications. Yo
 - **Keep your place in a thread.** The Post toolbar keeps the Back button visible while you read replies.
 - **Switch accounts.** Click the two arrows under your avatar to open X’s account menu. Click the avatar itself to visit your profile.
 - **Adjust the layout.** Use the sliders at the bottom of the sidebar to change text size, spacing, image previews, avatar shape and interaction counts.
+- **Hide ads (optional).** Open the sliders at the bottom of the sidebar and check **Hide ads** to collapse promoted posts in your feeds. Turn it off to show them again. Plume filters the page locally. It cannot prevent X from downloading ads.
 - **Reduce distractions.** Plume hides “Who to follow” and the Grok Bot promotion on Home. Regular posts that mention Grok stay visible.
 
 Activity, Messages, Bookmarks and Lists share the compact layout. X still handles posting, messaging, account sign-in and feed order.

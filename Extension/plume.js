@@ -4,8 +4,9 @@
   let html;
   const $ = (s, root = document) => root.querySelector(s);
   const $$ = (s, root = document) => [...root.querySelectorAll(s)];
-  const primary = '[data-testid="primaryColumn"]';
-  const defaults = { size: 14, compact: true, previews: true, counts: false, square: true };
+  const primary = ':is([data-testid="primaryColumn"],main[data-plume-column])';
+  const profileLink = ':is([data-testid="AppTabBar_Profile_Link"],nav a[aria-label="Profile"])';
+  const defaults = { size: 14, compact: true, previews: true, counts: false, square: true, hideAds: false };
   let prefs = { ...defaults }, paused = false, pending = false, lastPath = '';
   let host, rail, title, sheet, owner, currentTabs, main, banner, header, bodyObserver;
   const paths = {
@@ -57,6 +58,7 @@
   function original(path) {
     if (!banner) return null;
     if (path === '/i/lists') return $('nav a[href$="/lists"]:not([href="/i/lists"])',banner);
+    if (path === '/i/bookmarks') return $('nav a[href="/i/bookmarks"],nav a[href="/i/history"]',banner);
     if (path === '/i/chat') return $('a[href="/i/chat"],a[href="/messages"],[data-testid="AppTabBar_DirectMessage_Link"]', banner);
     return $('nav a[href="'+path+'"]', banner) || $('a[href="'+path+'"]', banner);
   }
@@ -70,7 +72,7 @@
     const link = original(path);
     if (link) return link.click();
     if (path === '/i/lists') {
-      const profile = $('[data-testid="AppTabBar_Profile_Link"]',banner)?.pathname;
+      const profile = $(profileLink,banner)?.pathname;
       if (profile && /^\/[a-zA-Z0-9_]{1,15}$/.test(profile)) return location.assign(profile+'/lists');
       return toggle();
     }
@@ -111,41 +113,113 @@
     place();
     $('button,input',sheet)?.focus({preventScroll:true});
   }
-  function save(update) {
+  // Persist only the reading options. Serialize writes so an earlier, slower
+  // save cannot replace the last checkbox change when the window closes.
+  let saving = false, pendingSave, storageWarning = '', revision = 0;
+  const storage = globalThis.browser?.storage;
+  async function withRetry(operation) {
+    for (const delay of [100,400]) {
+      try { return await operation() }
+      catch { await new Promise(resolve=>setTimeout(resolve,delay)) }
+    }
+    return operation();
+  }
+  function warnStorage(message) {
+    storageWarning = message;
+    const warning = sheet && $('.storage-warning',sheet);
+    if (warning) {
+      warning.textContent = message;
+      warning.hidden = !message;
+      place();
+    }
+  }
+  function restoreReading(reading) {
+    if (!reading || saving) return;
+    for (const key of Object.keys(defaults)) {
+      const value = reading[key];
+      if (key === 'size' ? Number.isInteger(value) && value>=12 && value<=21 : typeof value==='boolean') {
+        prefs[key] = value;
+      }
+    }
+    apply();
+  }
+  async function loadReading() {
+    if (saving) return;
+    if (!storage?.local) return warnStorage('Extension storage is unavailable. Changes will only last in this window.');
+    const start = revision;
+    try {
+      const {reading} = await withRetry(()=>storage.local.get('reading'));
+      if (start === revision) {
+        restoreReading(reading);
+        warnStorage('');
+      }
+    } catch {
+      if (start === revision) warnStorage('Couldn’t load saved settings. Reopen X to retry.');
+    }
+  }
+  async function save(update) {
     Object.assign(prefs, update);
+    revision++;
     apply();
     if (chatRoot) syncChat(true);
-    browser.storage.local.set({reading:prefs}).catch(()=>{});
+    if (!storage?.local) return;
+    pendingSave = {...prefs};
+    if (saving) return;
+    saving = true;
+    try {
+      while (pendingSave) {
+        const reading = pendingSave;
+        pendingSave = null;
+        await withRetry(()=>storage.local.set({reading}));
+        warnStorage('');
+      }
+    } catch {
+      warnStorage('Couldn’t save settings. Changes may be lost when you close X.');
+    } finally {
+      saving = false;
+    }
   }
   function apply() {
     html.style.setProperty('--plume-size',prefs.size+'px');
     for (const key of ['compact','previews','counts','square']) {
       html.toggleAttribute('data-plume-'+key, !!prefs[key]);
     }
+    html.toggleAttribute('data-plume-hide-ads',prefs.hideAds);
+    if (sheet && !sheet.hidden && $('.scale',sheet)) updateSettings();
+    if (host) schedule();
+  }
+  function updateSettings() {
+    for (const input of $$('input[type="checkbox"]',sheet)) input.checked = prefs[input.name];
+    $('output',sheet).textContent = prefs.size+' px';
+    $('[aria-label="A−"]',sheet).disabled = prefs.size === 12;
+    $('[aria-label="A+"]',sheet).disabled = prefs.size === 21;
   }
   function settings() {
     sheet.append(node('strong',{},'Reading'));
-    const val = node('output',{},prefs.size+' px');
-    function step(by) {
-      save({size:Math.max(12,Math.min(21,prefs.size+by))});
-      val.textContent = prefs.size+' px';
-      smaller.disabled = prefs.size === 12;
-      larger.disabled = prefs.size === 21;
-    }
+    const step = by=>save({size:Math.max(12,Math.min(21,prefs.size+by))});
     const smaller = button('A−',null,()=>step(-1)), larger = button('A+',null,()=>step(1));
-    smaller.disabled = prefs.size === 12;
-    larger.disabled = prefs.size === 21;
-    sheet.append(node('div',{className:'scale'}, smaller, val, larger));
-    for (const [key,label] of [['compact','Compact rows'],['previews','Shorter media previews'],['square','Rounded square avatars'],['counts','Show interaction counts']]) {
-      const check = node('input',{type:'checkbox',checked:prefs[key],onchange:()=>save({[key]:check.checked})});
+    sheet.append(node('div',{className:'scale'}, smaller, node('output',{}), larger));
+    for (const [key,label] of [['compact','Compact rows'],['previews','Shorter media previews'],['square','Rounded square avatars'],['counts','Show interaction counts'],['hideAds','Hide ads']]) {
+      const check = node('input',{type:'checkbox',name:key,onchange:()=>save({[key]:check.checked})});
       sheet.append(node('label',{},label,check));
     }
-    sheet.append(node('hr'),button('Reset reading settings',null,()=>{save(defaults);close(true)}),
+    sheet.append(node('div',{className:'storage-warning',role:'status',hidden:!storageWarning},storageWarning),
+      node('hr'),button('Reset reading settings',null,()=>{save(defaults);close(true)}),
       button('Show original X layout',null,toggle));
+    updateSettings();
+  }
+  // The newer tab has an invisible sizing label as well as its visible text.
+  function tabLabel(tab) {
+    const text = document.createTreeWalker(tab,NodeFilter.SHOW_TEXT);
+    let label = '';
+    while (text.nextNode()) {
+      if (!text.currentNode.parentElement.closest('[aria-hidden="true"]')) label += text.currentNode.data;
+    }
+    return label.trim() || tab.ariaLabel || 'Timeline';
   }
   function feeds() {
     for (const tab of currentTabs || []) {
-      const entry = button(tab.textContent.trim() || tab.ariaLabel || 'Timeline',null,()=>{close(true);tab.click()});
+      const entry = button(tabLabel(tab),null,()=>{close(true);tab.click()});
       if (tab.getAttribute('aria-selected') === 'true') entry.append(glyph('check'));
       sheet.append(entry);
     }
@@ -190,14 +264,16 @@
         return;
       }
       if (trigger.hasAttribute('data-plume-account-anchor')) return;
-      // X centers its 300px menu under the anchor with a small pointer.
+      // The grid menu aligns to the leading edge. Classic X centers its
+      // 300px popover under the anchor.
+      const grid = !!side.closest('[data-plume-grid]');
       const rect = control.getBoundingClientRect();
       const left = control.parentElement.getBoundingClientRect().right + 9;
-      side.style.setProperty('--plume-anchor-x',(left + (300 - rect.width)/2)+'px');
+      side.style.setProperty('--plume-anchor-x',(grid ? left : left + (300 - rect.width)/2)+'px');
       side.style.setProperty('--plume-anchor-y',Math.max(0,rect.top-rect.height-6)+'px');
       trigger.toggleAttribute('data-plume-account-anchor',true);
       control.setAttribute('aria-expanded','true');
-      const layers = $('#layers') || document.body;
+      const layers = grid ? document.body : ($('#layers') || document.body);
       let opened = false;
       const watch = new MutationObserver(checkMenu);
       const timeout = setTimeout(finish,2500);
@@ -229,7 +305,7 @@
     rail = node('nav',{className:'rail'});
     rail.setAttribute('aria-label','Plume navigation');
     const profile = button('Profile','user',()=>{
-      const p = $('[data-testid="AppTabBar_Profile_Link"]',banner);
+      const p = $(profileLink,banner);
       if (p) p.click(); else toggle();
     },'avatar');
     rail.append(profile);
@@ -257,7 +333,7 @@
     },true);
     document.addEventListener('focusin',e=>{
       if (owner && !sheet.contains(e.target) && !owner.contains(e.target)) close();
-      if (e.target.closest('[data-testid="tweetTextarea_0"]')) schedule();
+      if (e.target.closest('[data-testid="tweetTextarea_0"],[data-plume-column] form')) schedule();
     });
     document.addEventListener('keydown',e=>{
       if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.repeat &&
@@ -323,8 +399,8 @@
     function sync() {
       const column = html.hasAttribute('data-plume-home') && location.pathname === '/home' && $(primary);
       const selected = column && $('[role="tablist"] [role="tab"][aria-selected="true"]',column);
-      const profile = selected && $('[data-plume-rail] [data-testid="AppTabBar_Profile_Link"]');
-      const nextFeed = selected && (profile?.pathname || '') + ':' + selected.textContent.trim();
+      const profile = selected && $('[data-plume-rail] '+profileLink);
+      const nextFeed = selected && (profile?.pathname || '') + ':' + tabLabel(selected);
       const next = nextFeed && $('section [data-plume-updates]',column);
       if (!nextFeed || feed !== nextFeed) {
         cancel();
@@ -372,11 +448,83 @@
     return (bot && (actions.length > 0 || /your personal ai assistant/i.test(row.textContent))) ||
       actions.length >= 2;
   }
+  function timelineCell(column) {
+    return column.hasAttribute('data-plume-column') ? 'ul > li:not(article *,[role="dialog"] *)' : '[data-testid="cellInnerDiv"]';
+  }
+  // A placement around a post denotes a promotion. A placement *inside*
+  // one can just be a video player. Never use post text as an ad signal.
+  function isPromoted(row) {
+    const post = $('article',row);
+    if (!post || row.closest('article,[role="dialog"]') ||
+        $('form,textarea,[contenteditable="true"],[data-testid="tweetTextarea_0"]',row)) return false;
+    const placement = post.closest('[data-testid="placementTracking"],[data-testid="promotedTweet"],[data-slot="promoted-post"]');
+    if (placement && row.contains(placement)) return true;
+    const authored = '[data-testid="User-Name"],[data-testid="tweetText"],[data-testid="card.wrapper"],[data-slot="embedded-tweet-frame"],[role="group"],.letterforms-chirp';
+    const skip = authored+',a,[role="link"]';
+    const indicator = $('[data-testid="promotedIndicator"],[data-slot="promoted-indicator"]',post);
+    if (indicator && indicator.closest('article') === post && !indicator.closest(skip)) return true;
+
+    // Some feeds render just a small label next to the post's More button.
+    const menu = $('[data-testid="caret"],button[aria-label="More"]',post);
+    if (!menu || menu.closest('article') !== post) return false;
+    const adLabel = /^(Ad|Promoted|Sponsored)$/i;
+    // Grid X replaces the timestamp with an Ad link to the advertiser.
+    // Require a metadata link before More and a separate author link.
+    for (const badge of $$('a.text-secondary[href]',post)) {
+      if (!adLabel.test(badge.textContent.trim()) || badge.closest('article') !== post ||
+          badge.closest(authored+',div[dir="auto"],[role="link"] *') || $('div[dir="auto"]',badge) ||
+          !(badge.compareDocumentPosition(menu) & Node.DOCUMENT_POSITION_FOLLOWING)) continue;
+      if (badge.origin === location.origin && /^\/[a-z0-9_]{1,15}$/i.test(badge.pathname) &&
+          $$('a[href]',post).some(a=>a !== badge && a.pathname === badge.pathname &&
+            a.closest('article') === post && (a.compareDocumentPosition(badge) & Node.DOCUMENT_POSITION_FOLLOWING))) return true;
+    }
+    for (let n = menu.parentElement; n && n !== post; n = n.parentElement) {
+      if ($('[data-testid="tweetText"],[role="group"],[data-slot="embedded-tweet-frame"],div[dir="auto"]:not(a *,[data-testid="User-Name"] *)',n)) break;
+      for (const el of $$('span,div',n)) {
+        if (el.childElementCount || !adLabel.test((el.ariaLabel || el.textContent).trim())) continue;
+        if (!el.closest(skip) && !el.closest('button,[role="button"]')) return true;
+      }
+      if ($('[data-testid="User-Name"],a[href*="/status/"]',n)) break;
+    }
+    return false;
+  }
+  // Only inspect new and recycled cells. Avoid rescanning a whole feed every
+  // time the clock, a video or an engagement count changes.
+  let adColumn, adObserver;
+  function watchAds(column) {
+    if (column === adColumn) return;
+    adObserver?.disconnect();
+    if (adColumn) {
+      for (const row of $$('[data-plume-ad]',adColumn)) row.removeAttribute('data-plume-ad');
+    }
+    adColumn = column;
+    if (!column) return;
+    const selector = 'section '+timelineCell(column);
+    const mark = row=>row.toggleAttribute('data-plume-ad',isPromoted(row));
+    for (const row of $$(selector,column)) mark(row);
+    adObserver = new MutationObserver(records=>{
+      const rows = new Set();
+      for (const record of records) {
+        const el = record.target.nodeType === Node.TEXT_NODE ? record.target.parentElement : record.target;
+        if (!el || el.closest('article [role="group"],[data-testid="videoPlayer"]')) continue;
+        const row = el.closest(selector);
+        if (row) rows.add(row);
+        else for (const child of record.addedNodes) {
+          if (child.nodeType !== Node.ELEMENT_NODE) continue;
+          if (child.matches(selector)) rows.add(child);
+          for (const cell of $$(selector,child)) rows.add(cell);
+        }
+      }
+      for (const row of rows) if (column.contains(row)) mark(row);
+    });
+    adObserver.observe(column,{subtree:true,childList:true,characterData:true,attributes:true,
+      attributeFilter:['data-testid','data-slot','aria-label']});
+  }
   function markSuggestions(column) {
     if (!column || location.pathname !== '/home') return;
-    const cell = '[data-testid="cellInnerDiv"]';
+    const cell = timelineCell(column);
     const more = 'a[href="/i/connect_people"],a[href^="/i/connect_people?"]';
-    const account = '[data-testid="UserCell"],[data-testid="UserCellButton"],button[data-testid$="-follow"]';
+    const account = 'button[aria-label^="Follow @"],[data-testid="UserCell"],[data-testid="UserCellButton"],button[data-testid$="-follow"]';
     const protectedContent = 'article,[data-testid="tweet"],[data-testid="tweetText"],[contenteditable="true"],[data-testid="tweetTextarea_0"]';
     const rows = $$('section '+cell,column);
     const hidden = new Set();
@@ -410,20 +558,26 @@
     markSuggestions(main);
     currentTabs = tabs;
     const subtitle = $('small',title);
-    const label = selected.textContent.trim();
+    const label = tabLabel(selected);
     if (subtitle.textContent !== label) subtitle.textContent = label;
-    header = groupOf(selected.closest('[role="tablist"]'),'section,article,[data-testid="tweetTextarea_0"],[data-testid="cellInnerDiv"]');
+    const grid = main.hasAttribute('data-plume-column');
+    header = (grid && selected.closest('header')) ||
+      groupOf(selected.closest('[role="tablist"]'),'section,article,form,[data-testid="tweetTextarea_0"],[data-testid="cellInnerDiv"]');
     for (const old of $$('[data-plume-tabs]',main)) {
       if (old !== header) old.removeAttribute('data-plume-tabs');
     }
     header.toggleAttribute('data-plume-tabs',true);
-    const field = $('[data-testid="tweetTextarea_0"]',main);
+    const field = grid
+      ? $('form :is(textarea,[contenteditable="true"],[role="textbox"])',main)
+      : $('[data-testid="tweetTextarea_0"]',main);
     if (field && !field.closest('article,section,[role="dialog"]')) {
-      const box = groupOf(field,'section,article,[role="tab"][aria-selected],[data-testid="cellInnerDiv"]');
+      const box = groupOf(field,'header,section,article,[role="tab"][aria-selected],[data-testid="cellInnerDiv"]');
       for (const old of $$('[data-plume-composer]',main)) {
         if (old !== box) old.removeAttribute('data-plume-composer');
       }
-      const empty = !field.textContent.trim() && !box.querySelector('[data-testid="attachments"],[data-testid="pollCreatorForm"]');
+      const empty = !(field.value ?? field.textContent).trim() &&
+        !box.querySelector('[data-testid="attachments"],[data-testid="pollCreatorForm"],img[src^="blob:"],video') &&
+        !$$('input[type="file"]',box).some(input=>input.files?.length);
       box.toggleAttribute('data-plume-composer',empty && !box.contains(document.activeElement));
     }
     return true;
@@ -577,6 +731,11 @@
   function styleSection(section) {
     if (html.dataset.plumeSection !== section) html.dataset.plumeSection = section;
     if (section === 'home' || section === 'chat') return;
+    if (main.hasAttribute('data-plume-column')) {
+      const bar = $(':scope > header, :scope > div > header',main);
+      if (bar && bar.dataset.plumeToolbar !== section) bar.dataset.plumeToolbar = section;
+      return;
+    }
     const last = $('[data-plume-toolbar]',main);
     if (last?.isConnected && last.dataset.plumeToolbar === section &&
         last.querySelector('[data-plume-heading] h2,form[role="search"]') &&
@@ -623,7 +782,8 @@
     }
     if (!id || opening || html.dataset.plumeSection !== 'thread') return;
     const toolbar = primary+' [data-plume-toolbar="thread"]';
-    const stamp = primary+' article[data-testid="tweet"] a[href$="/status/'+id+'"] time';
+    const link = 'a[href$="/status/'+id+'"]';
+    const stamp = primary+' article[data-testid="tweet"] '+link+' time, main[data-plume-column] article[role="none"] '+link+'[id$="-time"]';
     if (!$(toolbar) || !$(stamp)) return;
 
     const controller = opening = new AbortController();
@@ -654,7 +814,7 @@
   }
   function adaptRail() {
     const path = location.pathname;
-    const profile = $('[data-testid="AppTabBar_Profile_Link"]',banner);
+    const profile = $(profileLink,banner);
     const section = sectionFor(path);
     const avatarButton = $('.avatar',rail);
     if (profile?.pathname === path) avatarButton.setAttribute('aria-current','page');
@@ -673,13 +833,44 @@
       el.toggleAttribute('data-unread',!!unread);
     }
     const avatar = $('.avatar',rail);
-    const pic = $('[data-testid="SideNav_AccountSwitcher_Button"] img',banner) || $('img[src*="profile_images"]',banner);
+    const pic = $(':is([data-testid="SideNav_AccountSwitcher_Button"],[aria-label="Account menu"]) img',banner) || $('img[src*="profile_images"]',banner);
     const url = (pic?.getAttribute('src') || '').replace(/_mini(?=\.)/,'_normal');
     const existing = $('img',avatar);
     if (url.startsWith('https://pbs.twimg.com/') && existing?.src !== url) {
       existing?.remove();
       avatar.append(node('img',{src:url,alt:'',referrerPolicy:'no-referrer'}));
     } else if (!url && existing) existing.remove();
+  }
+  // X rolls out its grid and classic desktop layouts per account. Find the
+  // two branches of the grid without hiding any ancestor of the timeline.
+  function desktopLayout() {
+    const column = $('[data-testid="primaryColumn"]');
+    if (column) {
+      const classic = $('header[role="banner"]') || $('header:has(a[href="/home"])');
+      if (classic) return {column, side:classic};
+    }
+    const content = $('main:not([role="dialog"] *)');
+    const nav = $('nav a[href="/home"]')?.closest('nav');
+    if (!content || !nav || content.contains(nav)) return {};
+    let side = nav;
+    while (side.parentElement && !side.parentElement.contains(content)) side = side.parentElement;
+    const frame = side.parentElement;
+    if (!frame || frame === document.body || !side.querySelector('#sidebar-compose-post,button[aria-label="Account menu"]')) return {};
+    const pane = [...frame.children].find(n=>n.contains(content));
+    if (!pane || pane === side) return {};
+    return {column:content, side, frame, pane};
+  }
+  let layout = {};
+  function selectLayout(next) {
+    for (const [key,attr] of [['side','rail'],['column','column'],['frame','grid'],['pane','pane']]) {
+      const marker = 'data-plume-'+attr;
+      if (layout[key] !== next[key]) layout[key]?.removeAttribute(marker);
+      if (key !== 'column' || next.frame) next[key]?.toggleAttribute(marker,true);
+      else next[key]?.removeAttribute(marker);
+    }
+    layout = next;
+    main = next.column;
+    banner = next.side;
   }
   function refresh() {
     pending = false;
@@ -691,16 +882,15 @@
     host.inert = modal;
     if (modal && owner) close();
     if (lastPath !== path) {close();lastPath = path}
-    main = $(primary);
-    banner = $('header[role="banner"]') || $('header:has(a[href="/home"])');
+    selectLayout(desktopLayout());
     const supported = !!(main && banner && original('/home') && !/^\/(settings|i\/flow|login|signup)(\/|$)/.test(path));
     const active = supported && !paused;
     host.hidden = !supported;
     host.classList.toggle('paused',paused);
     html.toggleAttribute('data-plume',active);
     syncChat(active && sectionFor(path) === 'chat');
+    watchAds(active && prefs.hideAds && sectionFor(path) !== 'chat' ? main : null);
     if (!active) {html.removeAttribute('data-plume-section');if (owner) close();html.removeAttribute('data-plume-home');syncUpdates();return}
-    banner.toggleAttribute('data-plume-rail',true);
     const bg = getComputedStyle(document.body).backgroundColor.match(/\d+/g);
     const dark = bg && (bg.length === 3 || +bg[3] !== 0) ? +bg[1]<128 : matchMedia('(prefers-color-scheme:dark)').matches;
     html.toggleAttribute('data-plume-dark',dark);
@@ -761,10 +951,13 @@
       update();
       return;
     }
-    try {
-      const {reading} = await browser.storage.local.get('reading');
-      if (reading) Object.assign(prefs,reading);
-    } catch {}
+    await loadReading();
+    storage?.onChanged?.addListener((changes,area)=>{
+      if (area !== 'local' || !changes.reading || saving) return;
+      revision++;
+      restoreReading(changes.reading.newValue || defaults);
+    });
+    window.addEventListener('pageshow',event=>{if (event.persisted) loadReading()});
     apply();
     build();
     host.toggleAttribute('data-plume-post-position',true);
@@ -773,7 +966,7 @@
     bodyObserver = new MutationObserver(records=>{
       if (records.some(r=>!host.contains(r.target) && relevantChange(r))) schedule();
     });
-    bodyObserver.observe(document.body,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['aria-selected','aria-current','aria-label','src','disabled','aria-disabled']});
+    bodyObserver.observe(document.body,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['aria-selected','aria-current','aria-label','src','href','disabled','aria-disabled']});
     new MutationObserver(schedule).observe(document.body,{attributes:true,attributeFilter:['style','class']});
     refresh();
   }
