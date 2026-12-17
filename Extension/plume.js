@@ -6,8 +6,8 @@
   const $$ = (s, root = document) => [...root.querySelectorAll(s)];
   const primary = ':is([data-testid="primaryColumn"],main[data-plume-column])';
   const profileLink = ':is([data-testid="AppTabBar_Profile_Link"],nav a[aria-label="Profile"])';
-  const defaults = { size: 14, compact: true, previews: true, counts: false, square: true, hideAds: false };
-  let prefs = { ...defaults }, paused = false, pending = false, lastPath = '';
+  const defaults = { size: 14, compact: true, previews: true, counts: false, square: true, hideAds: false, pull: true };
+  let paused = false, pending = false, lastPath = '';
   let host, rail, title, sheet, owner, currentTabs, main, banner, header, bodyObserver;
   const paths = {
     home: 'M3 11 12 3l9 8v9a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z',
@@ -17,6 +17,11 @@
     saved: 'M6 4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17l-6-4-6 4Z',
     search: 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6',
     list: 'M4 5h1m4 0h11M4 12h1m4 0h11M4 19h1m4 0h11',
+    likes: 'M12 21 4 13C-2 6 7 0 12 6c5-6 14 0 8 7Z',
+    communities: 'M13 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM2 20a7 6 0 0 1 14 0M16 4a4 4 0 0 1 0 8m2 3q4 1 4 5',
+    grok: 'M4 20 20 4M8 13l12-9-9 12M5 16A8 8 0 0 1 16 5M19 8A8 8 0 0 1 8 19',
+    preferences: 'M10 2h4l.7 2.6 2 .9 2.4-1.2 2.1 3.6-2 2v4.2l2 2-2.1 3.6-2.4-1.2-2 .9L14 22h-4l-.7-2.6-2-.9-2.4 1.2-2.1-3.6 2-2V9.9l-2-2 2.1-3.6 2.4 1.2 2-.9ZM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0',
+    refresh: 'M20 10a8 8 0 1 0-1 6M20 4v6h-6',
     user: 'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21c0-9 16-9 16 0Z',
     switch: 'M3 7h17m-4-4 4 4-4 4M21 17H4m4-4-4 4 4 4',
     compose: 'M13 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-8M9 12 19 2l3 3-10 10-4 1Z',
@@ -55,11 +60,19 @@
     ['saved','Bookmarks','/i/bookmarks'], ['search','Explore','/explore'],
     ['list','Lists','/i/lists']
   ];
+  const destinations = [...items, ['likes','Likes','/i/likes'], ['communities','Communities','/i/communities'],
+    ['grok','Grok','/i/grok'], ['preferences','X settings','/settings']];
+  // Store stable shortcut IDs only. Resolve account-specific links at click time.
+  const defaultSidebar = items.map(([id])=>id);
+  const prefs = { ...defaults, sidebar:defaultSidebar };
   function original(path) {
     if (!banner) return null;
     if (path === '/i/lists') return $('nav a[href$="/lists"]:not([href="/i/lists"])',banner);
     if (path === '/i/bookmarks') return $('nav a[href="/i/bookmarks"],nav a[href="/i/history"]',banner);
     if (path === '/i/chat') return $('a[href="/i/chat"],a[href="/messages"],[data-testid="AppTabBar_DirectMessage_Link"]', banner);
+    if (path === '/i/likes') return $('nav a[href$="/likes"]',banner);
+    if (path === '/i/communities') return $('nav a[href$="/communities"]',banner);
+    if (path === '/i/grok') return $('nav a[href="/i/grok"],nav a[href="/i/grok/"]',banner);
     return $('nav a[href="'+path+'"]', banner) || $('a[href="'+path+'"]', banner);
   }
   function go(path) {
@@ -71,9 +84,9 @@
     }
     const link = original(path);
     if (link) return link.click();
-    if (path === '/i/lists') {
+    if (path === '/i/lists' || path === '/i/likes') {
       const profile = $(profileLink,banner)?.pathname;
-      if (profile && /^\/[a-zA-Z0-9_]{1,15}$/.test(profile)) return location.assign(profile+'/lists');
+      if (profile && /^\/[a-zA-Z0-9_]{1,15}$/.test(profile)) return location.assign(profile+path.slice(2));
       return toggle();
     }
     location.assign(path);
@@ -113,8 +126,7 @@
     place();
     $('button,input',sheet)?.focus({preventScroll:true});
   }
-  // Persist only the reading options. Serialize writes so an earlier, slower
-  // save cannot replace the last checkbox change when the window closes.
+  // Serialize writes so a slow save cannot replace the last checkbox change.
   let saving = false, pendingSave, storageWarning = '', revision = 0;
   const storage = globalThis.browser?.storage;
   async function withRetry(operation) {
@@ -141,6 +153,9 @@
         prefs[key] = value;
       }
     }
+    prefs.sidebar = Array.isArray(reading.sidebar)
+      ? destinations.map(([id])=>id).filter(id=>reading.sidebar.includes(id))
+      : defaultSidebar;
     apply();
   }
   async function loadReading() {
@@ -185,6 +200,7 @@
       html.toggleAttribute('data-plume-'+key, !!prefs[key]);
     }
     html.toggleAttribute('data-plume-hide-ads',prefs.hideAds);
+    if (rail) updateSidebar();
     if (sheet && !sheet.hidden && $('.scale',sheet)) updateSettings();
     if (host) schedule();
   }
@@ -199,14 +215,43 @@
     const step = by=>save({size:Math.max(12,Math.min(21,prefs.size+by))});
     const smaller = button('A−',null,()=>step(-1)), larger = button('A+',null,()=>step(1));
     sheet.append(node('div',{className:'scale'}, smaller, node('output',{}), larger));
-    for (const [key,label] of [['compact','Compact rows'],['previews','Shorter media previews'],['square','Rounded square avatars'],['counts','Show interaction counts'],['hideAds','Hide ads']]) {
+    for (const [key,label] of [['compact','Compact rows'],['previews','Shorter media previews'],['square','Rounded square avatars'],['counts','Show interaction counts'],['hideAds','Hide ads'],['pull','Pull to refresh']]) {
       const check = node('input',{type:'checkbox',name:key,onchange:()=>save({[key]:check.checked})});
       sheet.append(node('label',{},label,check));
     }
     sheet.append(node('div',{className:'storage-warning',role:'status',hidden:!storageWarning},storageWarning),
-      node('hr'),button('Reset reading settings',null,()=>{save(defaults);close(true)}),
+      node('hr'),sidebarButton(),button('Reset reading settings',null,()=>{save(defaults);close(true)}),
       button('Show original X layout',null,toggle));
     updateSettings();
+  }
+  function updateSidebar() {
+    for (const el of $$('[data-shortcut]',rail)) el.hidden = !prefs.sidebar.includes(el.dataset.shortcut);
+    for (const input of $$('input[data-shortcut]',sheet)) input.checked = prefs.sidebar.includes(input.dataset.shortcut);
+  }
+  function sidebarButton() {
+    const edit = button('Customize sidebar',null,()=>{
+      sheet.replaceChildren(node('strong',{},'Sidebar'),node('small',{},'Unchecked shortcuts move to More.'));
+      sheet.setAttribute('aria-label','Customize sidebar');
+      for (const [id,label] of destinations) {
+        const input = node('input',{type:'checkbox',onchange:()=>{
+          const sidebar = $$('input:checked',sheet).map(el=>el.dataset.shortcut);
+          save({sidebar});
+        }});
+        input.dataset.shortcut = id;
+        sheet.append(node('label',{className:'shortcut'},glyph(id),label,input));
+      }
+      sheet.append(node('div',{className:'storage-warning',role:'status',hidden:!storageWarning},storageWarning),
+        node('hr'),node('div',{className:'sidebar-actions'},
+          button('Reset sidebar',null,()=>save({sidebar:defaultSidebar})),
+          button('Done',null,()=>close(true))));
+      updateSidebar();
+      sheet.scrollTop = 0;
+      place();
+      $('input',sheet).focus({preventScroll:true});
+    });
+    edit.append(glyph('down'));
+    edit.lastChild.style.rotate = '-90deg';
+    return edit;
   }
   // The newer tab has an invisible sizing label as well as its visible text.
   function tabLabel(tab) {
@@ -227,14 +272,17 @@
     if (manage) sheet.append(node('hr'),button('Manage timelines…',null,()=>{close();manage.click()}));
   }
   function extra() {
+    for (const [id,label,path] of destinations) {
+      if (!prefs.sidebar.includes(id)) sheet.append(button(label,null,()=>go(path)));
+    }
     const nav = $('nav',banner);
     const links = nav ? $$('a[href]',nav) : [];
     for (const link of links) {
-      if (items.some(([,,path])=>original(path) === link)) continue;
+      if (destinations.some(([,,path])=>original(path) === link)) continue;
       const name = link.getAttribute('aria-label') || link.textContent.trim();
       if (name) sheet.append(button(name,null,()=>{close();link.click()}));
     }
-    sheet.append(node('hr'),button('X settings',null,()=>go('/settings')),
+    sheet.append(node('hr'),sidebarButton(),
       button('Show original X layout',null,toggle));
   }
   function toggle() {
@@ -309,23 +357,29 @@
       if (p) p.click(); else toggle();
     },'avatar');
     rail.append(profile);
-    for (const [icon,label,path] of items) {
+    const shortcuts = node('div',{className:'shortcuts'});
+    for (const [icon,label,path] of destinations) {
       const el = button(label,icon,()=>go(path));
       el.dataset.route = path;
+      el.dataset.shortcut = icon;
       const index = items.findIndex(item => item[2] === path)+1;
-      el.title = label+'  ⌥'+index;
-      el.setAttribute('aria-keyshortcuts','Alt+'+index);
-      rail.append(el);
+      if (index) {
+        el.title = label+'  ⌥'+index;
+        el.setAttribute('aria-keyshortcuts','Alt+'+index);
+      }
+      shortcuts.append(el);
     }
     const more = button('More','more',()=>open(more,'More',extra));
     const customize = button('Reading settings','settings',()=>open(customize,'Reading settings',settings),'gear');
-    rail.append(more,node('div',{className:'space'}),button('Compose','compose',compose,'write'),customize);
+    rail.append(shortcuts,more,node('div',{className:'space'}),button('Compose','compose',compose,'write'),customize);
     title = button('Choose timeline','down',()=>open(title,'Timelines',feeds),'title');
     title.prepend(node('span',{},node('b',{},'Timeline'),node('small')));
     const bar = node('div',{className:'plume-bar'},button('Scroll to top','up',topOfFeed),title,button('Compose','compose',compose));
     sheet = node('div',{className:'sheet',hidden:true});
     sheet.setAttribute('role','dialog');
     host.append(rail,bar,sheet,button('Restore Plume',null,toggle,'restore'));
+    updateSidebar();
+    installPull(bar);
     installAccounts(host);
     document.body.append(host);
     document.addEventListener('pointerdown',e=>{
@@ -349,6 +403,92 @@
     window.addEventListener('resize',()=>{place();schedule()});
     window.addEventListener('popstate',schedule);
     window.addEventListener('pageshow',schedule);
+  }
+  function hasDraft(field,box) {
+    return !!(field.value ?? field.textContent).trim() ||
+      !!box.querySelector('[data-testid="attachments"],[data-testid="pollCreatorForm"],img[src^="blob:"],video') ||
+      $$('input[type="file"]',box).some(input=>input.files?.length);
+  }
+  function canRefresh() {
+    if (!prefs.pull || location.pathname !== '/home' || !html.hasAttribute('data-plume-home') ||
+        !main?.isConnected || window.scrollY > 1 || host.inert || paused || owner || document.hidden ||
+        $('[role="menu"],[aria-modal="true"],#layers [role="dialog"]')) return false;
+    const field = $('[data-testid="tweetTextarea_0"],form :is(textarea,[contenteditable="true"],[role="textbox"])',main);
+    if (!field || field.closest('article,section')) return true;
+    const box = groupOf(field,'header,section,article,[role="tab"][aria-selected],[data-testid="cellInnerDiv"]');
+    return !box.contains(document.activeElement) && !hasDraft(field,box);
+  }
+  function installPull(bar) {
+    const label = node('span');
+    const status = node('div',{className:'pull',role:'status',hidden:true},glyph('refresh'),label);
+    bar.append(status);
+    // Safari sends pixel deltas through the momentum phase, with no wheel-end
+    // event. Only a new burst starting at the top can arm a refresh.
+    const threshold = 120;
+    let distance = 0, release, hide, feed, blocked = false, cooldown = 0;
+    function show(text) {
+      if (label.textContent !== text) label.textContent = text;
+      status.hidden = false;
+    }
+    function cancel() {
+      blocked = true;
+      distance = 0;
+      feed = null;
+      if (!hide) status.hidden = true;
+    }
+    function finish() {
+      const ready = distance >= threshold && feed?.tab.isConnected && canRefresh() &&
+        feed.tab.getAttribute('aria-selected') === 'true' && tabLabel(feed.tab) === feed.label &&
+        $(profileLink,banner)?.pathname === feed.profile;
+      cancel();
+      blocked = false;
+      if (!ready) return;
+      const source = $('section [data-plume-updates]',main);
+      const action = updateLabel(source) ? source : original('/home');
+      if (!action || action.matches(':disabled,[aria-disabled="true"]')) return;
+      cooldown = performance.now()+1200;
+      status.className = 'pull loading';
+      show('Refreshing…');
+      hide = setTimeout(()=>{status.hidden = true;hide = null},800);
+      // The Home link bypasses Plume's own scroll-to-top shortcut and
+      // lets X refresh the selected timeline without replacing the page.
+      action.click();
+    }
+    function nested(target) {
+      for (let el=target;el && el!==main && el!==bar;el=el.parentElement) {
+        if (el.matches('input,textarea,select,[contenteditable="true"],[role="dialog"],[role="textbox"]') ||
+            (el.scrollHeight > el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY))) return true;
+      }
+      return false;
+    }
+    window.addEventListener('wheel',event=>{
+      if (!event.deltaX && !event.deltaY) return;
+      clearTimeout(release);
+      release = setTimeout(finish,180);
+      if (blocked) return;
+      if (event.defaultPrevented || event.deltaMode !== WheelEvent.DOM_DELTA_PIXEL ||
+          event.ctrlKey || event.metaKey || event.altKey || event.shiftKey ||
+          event.deltaY >= 0 || Math.abs(event.deltaX) >= -event.deltaY ||
+          window.scrollY > 1 || performance.now() < cooldown) return cancel();
+      if (!feed) {
+        if (!(event.target instanceof Element) || !canRefresh() ||
+            !(main.contains(event.target) || bar.contains(event.target)) ||
+            nested(event.target)) return cancel();
+        const tab = currentTabs?.find(tab=>tab.getAttribute('aria-selected') === 'true');
+        if (!tab) return cancel();
+        feed = {tab,label:tabLabel(tab),profile:$(profileLink,banner)?.pathname};
+      }
+      if (distance === threshold) return;
+      distance = Math.min(distance-event.deltaY,threshold);
+      if (distance < 12) return;
+      const ready = distance >= threshold;
+      status.className = ready ? 'pull ready' : 'pull';
+      status.style.setProperty('--turn',Math.round(distance/threshold*360)+'deg');
+      show(ready ? 'Release to refresh' : 'Pull to refresh');
+    },{passive:true});
+    for (const type of ['pointerdown','keydown','blur','pagehide']) {
+      window.addEventListener(type,()=>{if (feed) cancel()},true);
+    }
   }
   // Only collapse self-contained home controls. Never modify the virtualized list.
   function groupOf(start,stop) {
@@ -575,10 +715,7 @@
       for (const old of $$('[data-plume-composer]',main)) {
         if (old !== box) old.removeAttribute('data-plume-composer');
       }
-      const empty = !(field.value ?? field.textContent).trim() &&
-        !box.querySelector('[data-testid="attachments"],[data-testid="pollCreatorForm"],img[src^="blob:"],video') &&
-        !$$('input[type="file"]',box).some(input=>input.files?.length);
-      box.toggleAttribute('data-plume-composer',empty && !box.contains(document.activeElement));
+      box.toggleAttribute('data-plume-composer',!hasDraft(field,box) && !box.contains(document.activeElement));
     }
     return true;
   }
@@ -826,6 +963,9 @@
         (p === '/explore' && section === 'search') ||
         (p === '/i/bookmarks' && section === 'saved') ||
         (p === '/i/lists' && section === 'lists') ||
+        (p === '/i/likes' && profile && path === profile.pathname+'/likes') ||
+        (p === '/i/communities' && path === original(p)?.pathname) ||
+        (p === '/i/grok' && path.startsWith('/i/grok/')) ||
         (p === '/i/chat' && section === 'chat');
       if (active) el.setAttribute('aria-current','page'); else el.removeAttribute('aria-current');
       const link = original(p);

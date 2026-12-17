@@ -114,6 +114,12 @@ html:not([data-plume-home]) #plume-shell .plume-bar {display:none!important}
   gap:4px;padding:13px 0 9px;color:#9eaeba;overflow:auto;scrollbar-width:none;
 }
 #plume-shell .rail button {width:40px;height:41px;position:relative}
+#plume-shell .shortcuts {
+  display:flex;flex-direction:column;align-items:center;gap:inherit;width:100%;
+  min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;
+}
+#plume-shell .shortcuts button {flex-shrink:1}
+#plume-shell .shortcuts:not(:has(button:not([hidden]))) {display:none}
 #plume-shell .rail button:is(:hover,[aria-expanded="true"]) {color:white;background:#ffffff12}
 #plume-shell .rail .avatar {margin-bottom:12px}
 #plume-shell .avatar img {width:34px;height:34px;object-fit:cover;border-radius:10px;box-shadow:0 0 0 1px #ffffff30,0 2px 5px #0002}
@@ -166,10 +172,22 @@ html[data-plume-home] #plume-shell .rail .write {display:none}
 #plume-shell .title b {font-size:14px;letter-spacing:-.2px}
 #plume-shell .title small {font-size:11px;color:var(--p-muted);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #plume-shell .title svg {width:13px;height:13px;stroke-width:2.7;position:absolute;top:6px;left:calc(50% + 32px)}
+#plume-shell .pull {
+  display:flex;align-items:center;gap:6px;font-weight:600;color:var(--p-muted);
+  position:absolute;left:50%;translate:-50% 0;pointer-events:none;white-space:nowrap;
+}
+#plume-shell .plume-bar:has(.pull:not([hidden])) .title {opacity:0}
+#plume-shell .pull:is(.ready,.loading) {color:var(--p-blue)}
+#plume-shell .pull svg {width:17px;height:17px;stroke-width:2.25}
+@media (prefers-reduced-motion:no-preference) {
+  #plume-shell .pull svg {rotate:var(--turn)}
+  #plume-shell .pull.loading svg {animation:plume-refresh .8s linear infinite}
+  @keyframes plume-refresh {from {rotate:0deg} to {rotate:360deg}}
+}
 #plume-shell .sheet {
   z-index:6;width:min(252px,94vw);padding:6px;max-height:calc(100vh - 14px);
   overflow:auto;flex-direction:column;align-items:stretch;border-radius:13px;
-  background:var(--p-chrome);backdrop-filter:blur(32px) saturate(160%);
+  background:color-mix(in srgb,var(--p-chrome) 45%,var(--p-paper));backdrop-filter:blur(32px) saturate(160%);
   -webkit-backdrop-filter:blur(32px) saturate(160%);
   box-shadow:0 0 0 1px #0002,0 12px 40px #0003,inset 0 0 0 1px #ffffff1a;
   color:var(--p-text);color-scheme:light;
@@ -181,6 +199,14 @@ html[data-plume-dark] #plume-shell .sheet {color-scheme:dark}
 #plume-shell .storage-warning {padding:6px 9px;font-size:12px;color:var(--p-text)}
 #plume-shell .sheet hr {border:none;border-top:1px solid var(--p-rule);width:95%;margin:5px auto}
 #plume-shell .sheet input {accent-color:#148aff;margin:0;width:16px;height:16px}
+#plume-shell .sheet small {color:var(--p-muted);font-size:12px;padding:0 9px 7px}
+#plume-shell .sheet .shortcut {justify-content:flex-start;gap:9px;border-radius:7px}
+#plume-shell .sheet .shortcut:hover {background:#8297a91c}
+#plume-shell .shortcut svg {color:var(--p-muted)}
+#plume-shell .shortcut:has(:checked) svg {color:var(--p-blue)}
+#plume-shell .shortcut input {margin-left:auto}
+#plume-shell .sidebar-actions {display:flex;justify-content:space-between}
+#plume-shell .sidebar-actions button:last-child {color:white;background:#0874d0;padding-inline:16px;font-weight:600}
 #plume-shell .scale {display:flex;align-items:center;justify-content:space-between;border-radius:7px;margin:4px 7px 8px;background:#8297a91c}
 #plume-shell .scale button {font-weight:600;width:52px;justify-content:center}
 #plume-shell .restore {bottom:12px;left:12px;background:#147cda;color:white;box-shadow:0 2px 12px #0003;padding:0 12px;font-weight:600}

@@ -57,6 +57,8 @@ Close Settings and press **⌘R** in X to reload. Keep Plume in Applications. Yo
 ## Using Plume
 
 - **Catch up at your own pace.** Click **Timeline** to choose a feed. When X announces new posts, a blue bubble stays within reach as you scroll.
+- **Pull to refresh.** At the top of your Home timeline, start a new two-finger pull down on the trackpad. Lift your fingers when the toolbar says **Release to refresh**. Turn the gesture off in the sliders menu.
+- **Customize your sidebar.** Open the sliders menu or **More (…)** and choose **Customize sidebar**. Check the shortcuts you want, including Likes, Communities, Grok and X settings. Unchecked shortcuts stay in **More** and keep their keyboard shortcuts. Choose **Reset sidebar** to restore the original seven.
 - **Keep your place in a thread.** The Post toolbar keeps the Back button visible while you read replies.
 - **Switch accounts.** Click the two arrows under your avatar to open X’s account menu. Click the avatar itself to visit your profile.
 - **Adjust the layout.** Use the sliders at the bottom of the sidebar to change text size, spacing, image previews, avatar shape and interaction counts.
@@ -81,7 +83,7 @@ Shortcuts pause while you’re typing or using a dialog.
 
 ## Privacy and permissions
 
-Plume requests access only to `https://x.com/*`. Its content script can read and change the page to lay out posts, controls and conversations. It saves reading preferences in local extension storage. Plume has no analytics, backend, separate login or API key.
+Plume requests access only to `https://x.com/*`. Its content script can read and change the page to lay out posts, controls and conversations. It saves reading, gesture and sidebar preferences in local extension storage. Plume has no analytics, backend, separate login or API key.
 
 See the [extension manifest](Extension/manifest.json) and [content script](Extension/plume.js) for details.
 
