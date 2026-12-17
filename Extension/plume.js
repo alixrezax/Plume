@@ -1012,6 +1012,41 @@
     main = next.column;
     banner = next.side;
   }
+  // X reserves space outside the photo link, using either an aspect ratio
+  // or a percentage spacer. Leave unfamiliar layouts at their native size.
+  function photoFrame(link, post) {
+    for (let box = link.parentElement; box && box !== post; box = box.parentElement) {
+      const spacer = box.firstElementChild;
+      if (box.style.aspectRatio || box.matches('[class~="aspect-square"],[class~="aspect-video"]') ||
+          (spacer !== link && spacer?.matches('div:empty') && spacer.style.paddingBottom.endsWith('%'))) {
+        return box;
+      }
+    }
+  }
+  const photoSelector = '[data-testid="tweetPhoto"] img, img[src*="/media/"]';
+  const galleryOrVideo = 'video,[data-testid="videoPlayer"],[aria-roledescription="carousel" i],[role="tablist"],a[href*="/photo/2"]';
+  function syncPhotoPreviews(column) {
+    const stale = new Set($$('[data-plume-preview]',column));
+    for (const post of $$('article',column)) {
+      const photos = $$(photoSelector,post);
+      if (photos.length !== 1 || $(galleryOrVideo,post)) continue;
+      const img = photos[0];
+      const link = img.closest('a[href*="/photo/"]');
+      if (!link || !post.contains(link) || !img.complete || !img.naturalWidth || !img.naturalHeight) continue;
+      const frame = photoFrame(link,post);
+      if (!frame) continue;
+      stale.delete(frame);
+      const ratio = String(img.naturalWidth/img.naturalHeight);
+      if (frame.style.getPropertyValue('--plume-photo-ratio') !== ratio)
+        frame.style.setProperty('--plume-photo-ratio',ratio);
+      frame.toggleAttribute('data-plume-preview',true);
+    }
+    // X reuses the same nodes when a row turns into a gallery or a video.
+    for (const frame of stale) {
+      frame.removeAttribute('data-plume-preview');
+      frame.style.removeProperty('--plume-photo-ratio');
+    }
+  }
   function refresh() {
     pending = false;
     if (!document.body || !host) return;
@@ -1041,14 +1076,8 @@
     if (owner === title && !isHome) close();
     if (!modal || !html.dataset.plumeSection) styleSection(isHome ? 'home' : sectionFor(path));
     if (!modal) syncPostOpening();
-    if (isHome || html.dataset.plumeSection === 'saved' || html.dataset.plumeSection === 'activity') {
-      for (const post of $$('article[data-testid="tweet"]', main)) {
-        const photos = $$('[data-testid="tweetPhoto"]', post);
-        post.toggleAttribute('data-plume-single', photos.length === 1 &&
-          !post.querySelector('video, [data-testid="videoPlayer"], [aria-roledescription="carousel"], a[href*="/photo/2"]'));
-      }
-    }
-
+    if (prefs.previews && (isHome || html.dataset.plumeSection === 'saved' || html.dataset.plumeSection === 'activity'))
+      syncPhotoPreviews(main);
   }
   function schedule() {
     if (pending) return;
@@ -1106,7 +1135,11 @@
     bodyObserver = new MutationObserver(records=>{
       if (records.some(r=>!host.contains(r.target) && relevantChange(r))) schedule();
     });
-    bodyObserver.observe(document.body,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['aria-selected','aria-current','aria-label','src','href','disabled','aria-disabled']});
+    bodyObserver.observe(document.body,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['aria-selected','aria-current','aria-label','src','srcset','href','disabled','aria-disabled']});
+    // Lazy images get their intrinsic dimensions after the row first renders.
+    document.addEventListener('load',event=>{
+      if (prefs.previews && event.target.matches?.(photoSelector) && main?.contains(event.target)) schedule();
+    },true);
     new MutationObserver(schedule).observe(document.body,{attributes:true,attributeFilter:['style','class']});
     refresh();
   }
