@@ -387,8 +387,14 @@
     },true);
     document.addEventListener('focusin',e=>{
       if (owner && !sheet.contains(e.target) && !owner.contains(e.target)) close();
-      if (e.target.closest('[data-testid="tweetTextarea_0"],[data-plume-column] form')) schedule();
     });
+    // Textarea value changes don't always produce a DOM mutation.
+    for (const type of ['focusin','focusout','input','change']) {
+      document.addEventListener(type,event=>{
+        if (location.pathname === '/home' && main?.contains(event.target) &&
+            event.target.closest('textarea,form,[data-testid="tweetTextarea_0"],input[type="file"]')) schedule();
+      });
+    }
     document.addEventListener('keydown',e=>{
       if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.repeat &&
           !e.isComposing && !e.defaultPrevented && !host.hidden && !paused && !host.inert &&
@@ -409,14 +415,26 @@
       !!box.querySelector('[data-testid="attachments"],[data-testid="pollCreatorForm"],img[src^="blob:"],video') ||
       $$('input[type="file"]',box).some(input=>input.files?.length);
   }
+  function homeComposer() {
+    const grid = main.hasAttribute('data-plume-column');
+    const fields = grid ? 'textarea,form [contenteditable="true"],form [role="textbox"]' : '[data-testid="tweetTextarea_0"]';
+    for (const field of $$(fields,main)) {
+      if (field.closest('article,section,header,nav,[role="search"],[role="dialog"],[role="article"],[data-testid="cellInnerDiv"]')) continue;
+      const box = groupOf(field,'header,section,article,[role="tab"][aria-selected],[data-testid="cellInnerDiv"],[role="dialog"],[role="search"]');
+      // Grid X also uses a standalone textarea alongside the upload and Post controls.
+      if (grid && !field.closest('form') && !($('input[type="file"]',box) && $('button,[role="button"]',box))) continue;
+      return {field,box};
+    }
+  }
+  function composerBusy({field,box}) {
+    return box.contains(document.activeElement) || hasDraft(field,box);
+  }
   function canRefresh() {
     if (!prefs.pull || location.pathname !== '/home' || !html.hasAttribute('data-plume-home') ||
         !main?.isConnected || window.scrollY > 1 || host.inert || paused || owner || document.hidden ||
         $('[role="menu"],[aria-modal="true"],#layers [role="dialog"]')) return false;
-    const field = $('[data-testid="tweetTextarea_0"],form :is(textarea,[contenteditable="true"],[role="textbox"])',main);
-    if (!field || field.closest('article,section')) return true;
-    const box = groupOf(field,'header,section,article,[role="tab"][aria-selected],[data-testid="cellInnerDiv"]');
-    return !box.contains(document.activeElement) && !hasDraft(field,box);
+    const composer = homeComposer();
+    return !composer || !composerBusy(composer);
   }
   function installPull(bar) {
     const label = node('span');
@@ -702,21 +720,16 @@
     if (subtitle.textContent !== label) subtitle.textContent = label;
     const grid = main.hasAttribute('data-plume-column');
     header = (grid && selected.closest('header')) ||
-      groupOf(selected.closest('[role="tablist"]'),'section,article,form,[data-testid="tweetTextarea_0"],[data-testid="cellInnerDiv"]');
+      groupOf(selected.closest('[role="tablist"]'),'section,article,form,textarea,[data-testid="tweetTextarea_0"],[data-testid="cellInnerDiv"]');
     for (const old of $$('[data-plume-tabs]',main)) {
       if (old !== header) old.removeAttribute('data-plume-tabs');
     }
     header.toggleAttribute('data-plume-tabs',true);
-    const field = grid
-      ? $('form :is(textarea,[contenteditable="true"],[role="textbox"])',main)
-      : $('[data-testid="tweetTextarea_0"]',main);
-    if (field && !field.closest('article,section,[role="dialog"]')) {
-      const box = groupOf(field,'header,section,article,[role="tab"][aria-selected],[data-testid="cellInnerDiv"]');
-      for (const old of $$('[data-plume-composer]',main)) {
-        if (old !== box) old.removeAttribute('data-plume-composer');
-      }
-      box.toggleAttribute('data-plume-composer',!hasDraft(field,box) && !box.contains(document.activeElement));
+    const composer = homeComposer();
+    for (const old of $$('[data-plume-composer]',main)) {
+      if (old !== composer?.box) old.removeAttribute('data-plume-composer');
     }
+    if (composer) composer.box.toggleAttribute('data-plume-composer',!composerBusy(composer));
     return true;
   }
   // X Chat owns an open shadow tree. Apply a sheet there without traversing

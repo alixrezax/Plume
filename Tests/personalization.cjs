@@ -8,7 +8,8 @@ function fixture(grid) {
     <a href="/first/communities">Communities</a><a href="/i/grok">Grok</a></nav>
     <button aria-label="Account menu"></button>`;
   const feed = `<header><div role="tablist"><button role="tab" aria-selected="true">Following</button></div></header>
-    <div><form><textarea data-testid="tweetTextarea_0"></textarea></form></div>
+    <div>${grid?'<textarea></textarea><input type="file"><button disabled>Post</button>'
+      :'<form><textarea data-testid="tweetTextarea_0"></textarea></form>'}</div>
     <section><button id="updates">Show 3 posts</button>
       <article><button>Show 5 posts</button><div id="nested" style="height:20px;overflow:auto"><div style="height:400px"></div></div></article>
     </section>`;

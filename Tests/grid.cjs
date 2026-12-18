@@ -69,6 +69,32 @@ const classic = `<header role="banner"><nav><a href="/home">Home</a>
       assert.equal(await page.locator('textarea').isVisible(),true);
       assert.equal(await page.locator('textarea').inputValue(),'Keep my draft');
 
+      // X can render the editor, sizing mirror and upload tools without a form.
+      await page.locator('form').evaluate(form=>{
+        form.parentElement.outerHTML=`<div role="search"><textarea id="search"></textarea></div>
+          <div id="composer"><div><textarea placeholder="Share a post"></textarea>
+          <span aria-hidden="true">Share a post</span></div>
+          <input type="file"><button disabled>Post</button></div>`;
+      });
+      const composer=page.locator('#composer'), field=composer.locator('textarea');
+      await composer.waitFor({state:'hidden'});
+      assert.ok(await page.locator('#search').isVisible());
+      assert.ok(await page.locator('article').isVisible());
+      await button('Compose').click({trial:true});
+      await field.evaluate(el=>{el.value='Restored draft';el.dispatchEvent(new Event('input',{bubbles:true}))});
+      await composer.waitFor();
+      assert.equal(await field.inputValue(),'Restored draft');
+      await field.fill('');
+      assert.ok(await composer.isVisible());
+      await field.blur();
+      await composer.waitFor({state:'hidden'});
+      await composer.locator('input').setInputFiles({name:'sample.jpg',mimeType:'image/jpeg',buffer:Buffer.from('sample')});
+      await composer.waitFor();
+      await composer.locator('input').setInputFiles([]);
+      await composer.waitFor({state:'hidden'});
+      await composer.evaluate(el=>el.innerHTML='<button>Unrelated control</button>');
+      await button('Unrelated control').waitFor();
+
       await page.evaluate(({grid,classic}) => {
         let second = true;
         document.addEventListener('click',e=>{
